@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Granny HTML5 — النسخة النظيفة بمجسماتك الحقيقية</title>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #060609; color: #ece6dd; font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+    }
+    #gameCanvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #bloodOverlay {
+      position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 4;
+      background: radial-gradient(circle, rgba(0,0,0,0) 35%, rgba(120,0,0,0.75) 90%);
+      transition: opacity 0.5s ease;
+    }
+    #crosshair {
+      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      width: 10px; height: 10px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.8);
+      pointer-events: none; z-index: 10; display: none;
+    }
+    #hud { position: fixed; inset: 0; pointer-events: none; z-index: 12; display: none; }
+    .hud-top {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap;
+    }
+    .chip {
+      background: rgba(12,10,12,0.78); border: 1px solid rgba(220,185,130,0.28);
+      backdrop-filter: blur(6px); padding: 7px 12px; border-radius: 10px; font-size: 13px;
+    }
+    .chip b { color: #f5c26b; }
+    .chip.danger b { color: #ff5b52; }
+    .hud-actions { display: flex; gap: 6px; pointer-events: auto; }
+    .btn-sm {
+      background: rgba(18,14,18,0.84); color: #eee; border: 1px solid rgba(255,255,255,0.22);
+      border-radius: 10px; padding: 7px 11px; font-size: 13px; cursor: pointer;
+    }
+    .hud-bottom {
+      position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; max-width: 96vw;
+    }
+    #interactPrompt {
+      position: fixed; left: 50%; bottom: 23%; transform: translateX(-50%);
+      background: rgba(12,9,10,0.9); border: 1px solid rgba(245,185,66,0.7);
+      padding: 8px 18px; border-radius: 99px; font-size: 14px; font-weight: 700; display: none; z-index: 15;
+    }
+    #toast {
+      position: fixed; left: 50%; top: 68px; transform: translateX(-50%);
+      background: rgba(14,10,10,0.92); border: 1px solid rgba(245,185,66,0.55);
+      padding: 9px 18px; border-radius: 10px; font-size: 14px; z-index: 25;
+      opacity: 0; transition: opacity 0.25s ease; pointer-events: none; text-align: center;
+    }
+    #toast.show { opacity: 1; }
+    #noiseWrap { width: 88px; height: 8px; background: rgba(255,255,255,0.14); border-radius: 99px; display: inline-block; overflow: hidden; vertical-align: middle; margin-right: 5px; }
+    #noiseBar { height: 100%; width: 0%; background: linear-gradient(90deg,#52c47b,#f5b942,#ff3b30); }
+    .overlay {
+      position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 16px;
+      background: radial-gradient(circle, rgba(22,8,10,0.85), rgba(4,4,6,0.97));
+    }
+    .panel {
+      width: min(600px, 100%); max-height: 92vh; overflow-y: auto;
+      background: rgba(14,12,16,0.95); border: 1px solid rgba(210,165,105,0.35);
+      border-radius: 16px; padding: 24px 22px; text-align: center;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.85);
+    }
+    h1 { margin: 0 0 6px; font-size: clamp(28px, 6vw, 44px); color: #c9382b; letter-spacing: 1px; }
+    .sub { color: #b7ada0; font-size: 13px; margin: 0 0 14px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin: 8px 0 14px; }
+    .opt {
+      background: rgba(255,255,255,0.05); color: #ddd; border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 10px; padding: 10px 6px; cursor: pointer; font-size: 13px; font-weight: 700;
+    }
+    .opt small { display: block; font-size: 10px; font-weight: 400; color: #aaa; margin-top: 2px; }
+    .opt.active { background: rgba(165,36,26,0.45); border-color: #f5b942; color: #fff; }
+    .checks { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin: 10px 0 16px; font-size: 13px; }
+    .checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; background: rgba(255,255,255,0.05); padding: 6px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); }
+    .primary {
+      background: linear-gradient(180deg, #b8291e, #7c1710); color: #fff;
+      border: 1px solid rgba(255,195,120,0.45); padding: 12px 30px; border-radius: 12px;
+      font-size: 16px; font-weight: 800; cursor: pointer; margin: 6px;
+    }
+    .secondary {
+      background: rgba(255,255,255,0.08); color: #eee; border: 1px solid rgba(255,255,255,0.22);
+      padding: 10px 18px; border-radius: 10px; font-size: 13px; cursor: pointer; margin: 4px;
+    }
+    #progressWrap { width: 100%; height: 14px; background: rgba(255,255,255,0.1); border-radius: 99px; overflow: hidden; margin-top: 12px; border: 1px solid rgba(245,185,66,0.4); }
+    #progressBar { width: 0%; height: 100%; background: linear-gradient(90deg,#c9382b,#f5b942); transition: width 0.2s; }
+    .key { background: rgba(255,255,255,0.14); padding: 1px 6px; border-radius: 5px; font-family: monospace; color: #f5c26b; font-size: 11px; }
+    .hidden { display: none !important; }
+    /* Touch controls */
+    #touchControls { position: fixed; inset: 0; pointer-events: none; z-index: 14; display: none; }
+    @media (hover: none) and (pointer: coarse) { #touchControls.on { display: block; } }
+    #joyZone { position: fixed; right: 16px; bottom: 22px; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,0.08); border: 2px solid rgba(255,255,255,0.22); pointer-events: auto; }
+    #joyKnob { position: absolute; left: 31px; top: 31px; width: 48px; height: 48px; border-radius: 50%; background: rgba(245,185,66,0.45); border: 2px solid #fff; }
+    #lookZone { position: fixed; left: 0; top: 64px; bottom: 140px; right: 45%; pointer-events: auto; }
+    .t-btns { position: fixed; left: 14px; bottom: 22px; display: grid; grid-template-columns: repeat(2, 62px); gap: 8px; pointer-events: auto; }
+    .t-btn { height: 46px; border-radius: 12px; background: rgba(20,16,18,0.82); border: 1px solid rgba(255,255,255,0.3); color: #fff; font-size: 12px; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+  <div id="bloodOverlay"></div>
+  <div id="crosshair"></div>
+
+  <div id="hud">
+    <div class="hud-top">
+      <div class="chip">اليوم: <b id="hudDay">1 / 5</b> | الأدوات: <b id="hudItems">0 / 5</b></div>
+      <div class="chip" id="grannyChip">جراني: <b id="hudGranny">تتجول</b> | الصوت:<span id="noiseWrap"><span id="noiseBar"></span></span></div>
+      <div class="hud-actions">
+        <button class="btn-sm" id="btnMute">🔊</button>
+        <button class="btn-sm" id="btnResetPos" title="العودة لنقطة البداية">↺ بداية</button>
+        <button class="btn-sm" id="btnMenu">🏠 القائمة</button>
+      </div>
+    </div>
+    <div id="interactPrompt">[E] تفاعل</div>
+    <div id="toast"></div>
+    <div class="hud-bottom">
+      <div class="chip" style="font-size:12px;">
+        <span class="key">WASD</span> حركة · <span class="key">E</span> التقاط/تفاعل · <span class="key">G</span> رمي (تشتيت) · <span class="key">Space</span> سهم مخدّر · <span class="key">C</span> انحناء · <span class="key">F</span> مصباح
+      </div>
+    </div>
+  </div>
+
+  <div id="touchControls">
+    <div id="lookZone"></div>
+    <div id="joyZone"><div id="joyKnob"></div></div>
+    <div class="t-btns">
+      <button class="t-btn" id="tInteract">E تفاعل</button>
+      <button class="t-btn" id="tShoot">🎯 سهم</button>
+      <button class="t-btn" id="tCrouch">C انحناء</button>
+      <button class="t-btn" id="tFlash">F مصباح</button>
+    </div>
+  </div>
+
+  <!-- Start Menu -->
+  <div id="menuScreen" class="overlay">
+    <div class="panel">
+      <h1>GRANNY HTML5</h1>
+      <p class="sub">نسخة نظيفة خالية من الإعلانات — تعمل مباشرة بملفات GLB المضغوطة والأنيميشن الحقيقية</p>
+
+      <div style="font-size:13px;color:#f5c26b;font-weight:700;">1. اختر مجسم البيت</div>
+      <div class="grid" id="houseGrid">
+        <button class="opt active" data-house="models/house_v1.glb">بيت Granny 1.0<small>1.6 MB · سريع ومثالي</small></button>
+        <button class="opt" data-house="models/house_official.glb">البيت الرسمي DVloper<small>4.3 MB · تفاصيل عالية</small></button>
+      </div>
+
+      <div style="font-size:13px;color:#f5c26b;font-weight:700;">2. اختر الصعوبة (قواعد Granny 1)</div>
+      <div class="grid" id="diffGrid">
+        <button class="opt" data-diff="practice">تدريب<small>بدون أعداء</small></button>
+        <button class="opt" data-diff="easy">سهل<small>إغماء 2د</small></button>
+        <button class="opt active" data-diff="normal">عادي<small>إغماء 1د</small></button>
+        <button class="opt" data-diff="hard">صعب<small>إغماء 30ث</small></button>
+        <button class="opt" data-diff="extreme">متطرف<small>سريعة · 15ث</small></button>
+      </div>
+
+      <div class="checks">
+        <label><input type="checkbox" id="chkGrandpa" /> إضافة Grandpa (`grandpa.glb`)</label>
+        <label><input type="checkbox" id="chkSpider" /> إضافة Spider Mom (`spider_mom.glb`)</label>
+      </div>
+
+      <button class="primary" id="btnStart">▶ ابدأ اللعب الآن</button>
+      <p style="font-size:11px;color:#9a9186;margin-top:10px;">
+        للتشغيل الصحيح على جهازك: افتح المجلد عبر <b>start.bat</b> أو <b>Live Server</b> في VS Code (وليس بالنقر المزدوج على file://).
+      </p>
+    </div>
+  </div>
+
+  <!-- Loading Overlay -->
+  <div id="loadingScreen" class="overlay hidden">
+    <div class="panel" style="max-width:440px;">
+      <h2 style="margin:0 0 8px;color:#f5c26b;">جاري تحميل المجسمات الحقيقية...</h2>
+      <div id="loadingStatus" style="font-size:13px;color:#ccc;">تهيئة فك ضغط Draco...</div>
+      <div id="progressWrap"><div id="progressBar"></div></div>
+    </div>
+  </div>
+
+  <!-- Day / End Overlay -->
+  <div id="dayScreen" class="overlay hidden" style="background:#000;z-index:40;">
+    <div style="text-align:center;">
+      <div id="dayText" style="font-size:clamp(40px,8vw,72px);font-weight:900;color:#d9c8b0;">DAY 1</div>
+      <div id="daySub" style="color:#c9382b;font-size:17px;margin-top:8px;">اجمع الأدوات الـ 5 واهرب قبل انتهاء الأيام</div>
+    </div>
+  </div>
+
+  <div id="endScreen" class="overlay hidden">
+    <div class="panel" style="max-width:440px;">
+      <h1 id="endTitle">GAME OVER</h1>
+      <p id="endSub" class="sub"></p>
+      <button class="primary" id="btnRestart">🔄 العب مجدداً</button>
+      <button class="secondary" id="btnEndMenu">🏠 القائمة الرئيسية</button>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  const DIFFS = {
+    practice: { label: 'تدريب', active: false, speed: 0, ko: 999, dark: false },
+    easy:     { label: 'سهل',   active: true,  speed: 2.2, ko: 120, dark: false },
+    normal:   { label: 'عادي',  active: true,  speed: 3.0, ko: 60,  dark: false },
+    hard:     { label: 'صعب',   active: true,  speed: 3.6, ko: 30,  dark: false },
+    extreme:  { label: 'متطرف', active: true,  speed: 4.5, ko: 15,  dark: true }
+  };
+  const PLAYER_SPEED = 4.6;
+  const CROUCH_SPEED = 2.2;
+
+  /* ==================== WEB AUDIO SYNTH ==================== */
+  class AudioFX {
+    constructor() { this.ctx = null; this.muted = false; this.hb = 0; this.drone = null; }
+    init() {
+      if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      this.ctx = new AC();
+      const o = this.ctx.createOscillator(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+      o.type = 'sawtooth'; o.frequency.value = 46; f.type = 'lowpass'; f.frequency.value = 130;
+      g.gain.value = this.muted ? 0 : 0.04; o.connect(f); f.connect(g); g.connect(this.ctx.destination); o.start();
+      this.drone = g;
+    }
+    mute(m) { this.muted = m; if (this.drone && this.ctx) this.drone.gain.setTargetAtTime(m ? 0 : 0.04, this.ctx.currentTime, 0.1); }
+    tone(freq, dur, type = 'sine', vol = 0.15, end = null) {
+      if (!this.ctx || this.muted) return;
+      const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(freq, t);
+      if (end) o.frequency.exponentialRampToValueAtTime(Math.max(20, end), t + dur);
+      g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(vol, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + dur + 0.02);
+    }
+    step(c) { this.tone(c ? 90 : 120, 0.05, 'triangle', c ? 0.03 : 0.07, 50); }
+    pickup() { this.tone(540, 0.12, 'sine', 0.16, 860); }
+    dart() { this.tone(760, 0.18, 'triangle', 0.2, 220); }
+    scare() { this.tone(160, 0.7, 'sawtooth', 0.3, 52); this.tone(420, 0.5, 'square', 0.18, 90); }
+    heartbeat() { this.tone(60, 0.14, 'sine', 0.2, 34); setTimeout(() => this.tone(52, 0.15, 'sine', 0.15, 28), 160); }
+    day() { this.tone(110, 1.1, 'sawtooth', 0.13, 60); }
+    win() { [440, 554, 659, 880].forEach((n, i) => setTimeout(() => this.tone(n, 0.4, 'triangle', 0.16), i * 150)); }
+  }
+  const sfx = new AudioFX();
+
+  /* ==================== THREE.JS SETUP ==================== */
+  const canvas = document.getElementById('gameCanvas');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b0b10);
+  scene.fog = new THREE.FogExp2(0x0c0c12, 0.038);
+
+  const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 140);
+  scene.add(camera);
+
+  const flashlight = new THREE.SpotLight(0xfff1cf, 2.4, 24, Math.PI / 4.2, 0.5, 1.1);
+  flashlight.position.set(0, 0, 0);
+  flashlight.target.position.set(0, 0, -5);
+  camera.add(flashlight); camera.add(flashlight.target);
+
+  const amb = new THREE.AmbientLight(0xb8aea4, 0.85);
+  scene.add(amb);
+  const hemi = new THREE.HemisphereLight(0xc2cad8, 0x42352c, 0.65);
+  scene.add(hemi);
+  const dirLight = new THREE.DirectionalLight(0xffe7c2, 0.65);
+  dirLight.position.set(12, 22, 10);
+  scene.add(dirLight);
+
+  const dracoLoader = new THREE.DRACOLoader();
+  dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
+  const gltfLoader = new THREE.GLTFLoader();
+  gltfLoader.setDRACOLoader(dracoLoader);
+
+  function loadGLB(url, onProgress) {
+    return new Promise((resolve, reject) => gltfLoader.load(url, resolve, onProgress, reject));
+  }
+
+  /* ==================== GAME STATE ==================== */
+  let selectedHouse = 'models/house_v1.glb';
+  let selectedDiff = 'normal';
+  let mode = 'menu';
+  let houseGroup = null;
+  let houseMeshes = [];
+  let houseBounds = new THREE.Box3();
+  let spawnPos = new THREE.Vector3(0, 1.5, 0);
+  let entities = []; // Granny, optional Grandpa & Spider Mom
+  let items = [];
+  let exitMarker = null;
+
+  const REQUIRED_ITEMS = [
+    { id: 'blue_key',   name: 'المفتاح الأزرق', color: 0x2a7fff },
+    { id: 'hammer',     name: 'المطرقة', color: 0x9e6f3d },
+    { id: 'pliers',     name: 'كماشة القطع', color: 0x52c47b },
+    { id: 'code_paper', name: 'الرمز السري', color: 0xebd15c },
+    { id: 'master_key', name: 'المفتاح الرئيسي الأحمر', color: 0xe0352b }
+  ];
+
+  const player = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, crouch: false, flash: true, stepT: 0 };
+  let day = 1, maxDays = 5, collected = 0, noise = 0, dartCd = 0, pointerLocked = false;
+  const keys = {};
+  const raycaster = new THREE.Raycaster();
+
+  function toast(msg, ms = 2500) {
+    const el = document.getElementById('toast');
+    el.textContent = msg; el.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  function setProgress(pct, txt) {
+    document.getElementById('progressBar').style.width = `${Math.round(pct)}%`;
+    document.getElementById('loadingStatus').textContent = txt;
+  }
+
+  function createAnimEntity(gltf, name, role, startPos) {
+    const root = gltf.scene;
+    const box = new THREE.Box3().setFromObject(root);
+    const size = box.getSize(new THREE.Vector3());
+    const targetH = role === 'spider' ? 1.55 : 1.78;
+    const scale = targetH / Math.max(0.01, size.y);
+    root.scale.setScalar(scale);
+    const scaledBox = new THREE.Box3().setFromObject(root);
+    root.position.set(startPos.x, startPos.y - scaledBox.min.y, startPos.z);
+    scene.add(root);
+
+    const mixer = new THREE.AnimationMixer(root);
+    const actions = {};
+    gltf.animations.forEach(clip => {
+      actions[clip.name.toLowerCase()] = mixer.clipAction(clip);
+    });
+    const findAction = (...names) => {
+      for (const n of names) {
+        if (actions[n.toLowerCase()]) return actions[n.toLowerCase()];
+        const hit = Object.keys(actions).find(k => k.includes(n.toLowerCase()));
+        if (hit) return actions[hit];
+      }
+      return Object.values(actions)[0] || null;
+    };
+
+    const ent = {
+      name, role, root, mixer, curAction: null,
+      clips: {
+        idle: findAction('idle'),
+        walk: findAction('walk'),
+        hit: findAction('hit', 'attack', 'eat'),
+        stun: findAction('arrowhit', 'stunned', 'gethit', 'idle')
+      },
+      pos: startPos.clone(), yaw: 0, state: 'patrol',
+      target: startPos.clone(), stunTimer: 0, searchTimer: 0, stuckT: 0,
+      lastPos: startPos.clone(),
+      play(key, loop = true) {
+        const next = this.clips[key];
+        if (!next || this.curAction === next) return;
+        if (this.curAction) this.curAction.fadeOut(0.2);
+        next.reset().setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce).fadeIn(0.2).play();
+        next.clampWhenFinished = !loop;
+        this.curAction = next;
+      }
+    };
+    ent.play('walk');
+    return ent;
+  }
+
+  function clearSceneObjects() {
+    if (houseGroup) { scene.remove(houseGroup); houseGroup = null; }
+    houseMeshes = [];
+    entities.forEach(e => scene.remove(e.root)); entities = [];
+    items.forEach(it => scene.remove(it.mesh)); items = [];
+    if (exitMarker) { scene.remove(exitMarker); exitMarker = null; }
+  }
+
+  async function startGame() {
+    sfx.init();
+    document.getElementById('menuScreen').classList.add('hidden');
+    document.getElementById('endScreen').classList.add('hidden');
+    document.getElementById('loadingScreen').classList.remove('hidden');
+    clearSceneObjects();
+
+    const cfg = DIFFS[selectedDiff];
+    amb.intensity = cfg.dark ? 0.35 : 0.85;
+    scene.fog.density = cfg.dark ? 0.068 : 0.036;
+
+    try {
+      setProgress(15, `جاري تحميل البيت: ${selectedHouse}...`);
+      const houseGltf = await loadGLB(selectedHouse, p => {
+        if (p.total) setProgress(15 + (p.loaded / p.total) * 35, `تحميل البيت... ${Math.round((p.loaded / p.total) * 100)}%`);
+      });
+      houseGroup = houseGltf.scene;
+      // Scale house to realistic meter size (~22m max horizontal span)
+      const rawBox = new THREE.Box3().setFromObject(houseGroup);
+      const rawSize = rawBox.getSize(new THREE.Vector3());
+      const maxSpan = Math.max(rawSize.x, rawSize.z);
+      const hScale = 24 / Math.max(0.1, maxSpan);
+      houseGroup.scale.setScalar(hScale);
+      const center = rawBox.getCenter(new THREE.Vector3()).multiplyScalar(hScale);
+      houseGroup.position.set(-center.x, -rawBox.min.y * hScale, -center.z);
+      houseGroup.traverse(obj => {
+        if (obj.isMesh) {
+          obj.material.side = THREE.DoubleSide;
+          houseMeshes.push(obj);
+        }
+      });
+      scene.add(houseGroup);
+      houseGroup.updateMatrixWorld(true);
+      houseBounds = new THREE.Box3().setFromObject(houseGroup);
+
+      // Compute safe spawn inside house center
+      spawnPos.set(0, findFloorY(0, 0, houseBounds.max.y * 0.45) + 0.05, 0);
+      player.pos.copy(spawnPos); player.yaw = 0; player.pitch = 0;
+
+      // Spawn Granny with real GLB animations
+      if (cfg.active) {
+        setProgress(60, 'جاري تحميل مجسم وأنيميشن جراني...');
+        const grannyGltf = await loadGLB('models/granny.glb');
+        entities.push(createAnimEntity(grannyGltf, 'جراني', 'granny', randomHousePoint()));
+
+        if (document.getElementById('chkGrandpa').checked) {
+          setProgress(75, 'جاري تحميل Grandpa...');
+          const gpGltf = await loadGLB('models/grandpa.glb');
+          entities.push(createAnimEntity(gpGltf, 'Grandpa', 'grandpa', randomHousePoint()));
+        }
+        if (document.getElementById('chkSpider').checked) {
+          setProgress(88, 'جاري تحميل Spider Mom...');
+          const spGltf = await loadGLB('models/spider_mom.glb');
+          entities.push(createAnimEntity(spGltf, 'Spider Mom', 'spider', randomHousePoint()));
+        }
+      }
+
+      // Place randomized collectible escape items & exit beacon
+      spawnItemsAndExit();
+      setProgress(100, 'جاهز!');
+      document.getElementById('loadingScreen').classList.add('hidden');
+      document.getElementById('hud').style.display = 'block';
+      document.getElementById('crosshair').style.display = 'block';
+      document.getElementById('touchControls').classList.add('on');
+      day = 1; collected = 0; noise = 0;
+      document.getElementById('bloodOverlay').style.opacity = '0';
+      showDay(1, cfg.active ? 'اجمع الأدوات الـ 5 واهرب من البوابة الخضراء' : 'وضع التدريب — استكشف البيت بحرية');
+    } catch (err) {
+      document.getElementById('loadingStatus').innerHTML = `<span style="color:#ff6e66;">خطأ في التحميل: ${err.message}<br>تأكد أنك تشغّل المجلد عبر start.bat أو Live Server (وليس file://).</span>`;
+    }
+  }
+
+  function findFloorY(x, z, fromY = 6) {
+    raycaster.set(new THREE.Vector3(x, fromY, z), new THREE.Vector3(0, -1, 0));
+    raycaster.far = 25;
+    const hits = raycaster.intersectObjects(houseMeshes, false);
+    if (hits.length > 0) return hits[0].point.y;
+    return houseBounds.min.y;
+  }
+
+  function randomHousePoint() {
+    const pad = 2.5;
+    const minX = houseBounds.min.x + pad, maxX = houseBounds.max.x - pad;
+    const minZ = houseBounds.min.z + pad, maxZ = houseBounds.max.z - pad;
+    const x = minX + Math.random() * Math.max(1, maxX - minX);
+    const z = minZ + Math.random() * Math.max(1, maxZ - minZ);
+    const y = findFloorY(x, z, houseBounds.max.y * 0.55);
+    return new THREE.Vector3(x, y, z);
+  }
+
+  function spawnItemsAndExit() {
+    REQUIRED_ITEMS.forEach(def => {
+      const p = randomHousePoint();
+      const g = new THREE.Group();
+      const orb = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.24, 0),
+        new THREE.MeshStandardMaterial({ color: def.color, emissive: def.color, emissiveIntensity: 0.55 })
+      );
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.28, 0.36, 20),
+        new THREE.MeshBasicMaterial({ color: def.color, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+      );
+      ring.rotation.x = -Math.PI / 2; ring.position.y = -0.35;
+      g.add(orb, ring); g.position.set(p.x, p.y + 0.65, p.z);
+      scene.add(g);
+      items.push({ ...def, mesh: g, active: true });
+    });
+
+    const ex = new THREE.Vector3(houseBounds.max.x - 1.5, findFloorY(houseBounds.max.x - 1.5, 0, 5) + 0.05, 0);
+    exitMarker = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.9, 0.9, 2.6, 16, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x3ee874, side: THREE.DoubleSide, transparent: true, opacity: 0.35 })
+    );
+    exitMarker.position.set(ex.x, ex.y + 1.3, ex.z);
+    scene.add(exitMarker);
+  }
+
+  function showDay(num, sub) {
+    mode = 'day';
+    if (document.pointerLockElement) document.exitPointerLock();
+    document.getElementById('dayText').textContent = `DAY ${num}`;
+    document.getElementById('daySub').textContent = sub;
+    document.getElementById('dayScreen').classList.remove('hidden');
+    sfx.day();
+    setTimeout(() => {
+      document.getElementById('dayScreen').classList.add('hidden');
+      player.pos.copy(spawnPos);
+      entities.forEach(e => { e.pos.copy(randomHousePoint()); e.stunTimer = 0; e.state = 'patrol'; e.play('walk'); });
+      mode = 'playing';
+      updateHUD();
+    }, 2100);
+  }
+
+  function emitNoise(x, y, z, amt, reason) {
+    noise = Math.min(1, Math.max(noise, amt));
+    entities.forEach(e => {
+      if (e.state !== 'stunned') {
+        e.state = 'investigate'; e.target.set(x, y, z); e.searchTimer = 4.5;
+      }
+    });
+    if (reason) toast(`🔊 ${reason} — الأعداء سمعوا الصوت!`);
+  }
+
+  function shootDart() {
+    if (dartCd > 0) return;
+    dartCd = 1.5; sfx.dart();
+    emitNoise(player.pos.x, player.pos.y, player.pos.z, 0.5, '');
+    const look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    let hitAny = false;
+    entities.forEach(e => {
+      if (e.state === 'stunned') return;
+      const toE = e.pos.clone().add(new THREE.Vector3(0, 1.1, 0)).sub(camera.position);
+      if (toE.length() < 16 && toE.normalize().dot(look) > 0.9) {
+        e.state = 'stunned';
+        e.stunTimer = DIFFS[selectedDiff].ko;
+        e.play('stun', false);
+        hitAny = true;
+        toast(`🎯 أصبت ${e.name}! إغماء لمدة ${e.stunTimer} ثانية!`, 3500);
+      }
+    });
+    if (!hitAny) toast('أطلقت السهم — صوّب مباشرة نحو الهدف.');
+  }
+
+  function interact() {
+    if (mode !== 'playing') return;
+    for (const it of items) {
+      if (it.active && it.mesh.position.distanceTo(camera.position) < 2.8) {
+        it.active = false; it.mesh.visible = false; collected++;
+        sfx.pickup();
+        toast(`✅ التقطت: ${it.name} (${collected}/${REQUIRED_ITEMS.length})`);
+        updateHUD();
+        return;
+      }
+    }
+    if (exitMarker && exitMarker.position.distanceTo(player.pos) < 2.8) {
+      if (collected >= REQUIRED_ITEMS.length) winGame();
+      else toast(`الباب مغلق — متبقي ${REQUIRED_ITEMS.length - collected} أدوات.`);
+    }
+  }
+
+  function winGame() {
+    mode = 'end'; sfx.win();
+    if (document.pointerLockElement) document.exitPointerLock();
+    document.getElementById('hud').style.display = 'none';
+    document.getElementById('touchControls').classList.remove('on');
+    document.getElementById('endTitle').textContent = '🎉 هربت بنجاح!';
+    document.getElementById('endTitle').style.color = '#6be682';
+    document.getElementById('endSub').textContent = `أكملت كل الأدوات وهربت في اليوم ${day} من ${maxDays}.`;
+    document.getElementById('endScreen').classList.remove('hidden');
+  }
+
+  function gameOver() {
+    mode = 'end';
+    if (document.pointerLockElement) document.exitPointerLock();
+    document.getElementById('hud').style.display = 'none';
+    document.getElementById('touchControls').classList.remove('on');
+    document.getElementById('endTitle').textContent = 'GAME OVER';
+    document.getElementById('endTitle').style.color = '#e0392b';
+    document.getElementById('endSub').textContent = `أمسكت بك جراني في اليوم الأخير (${day}/${maxDays}).`;
+    document.getElementById('endScreen').classList.remove('hidden');
+  }
+
+  function updateHUD() {
+    document.getElementById('hudDay').textContent = `${day} / ${maxDays}`;
+    document.getElementById('hudItems').textContent = `${collected} / ${REQUIRED_ITEMS.length}`;
+    document.getElementById('noiseBar').style.width = `${Math.round(noise * 100)}%`;
+    const g = entities[0];
+    const gEl = document.getElementById('hudGranny'), gc = document.getElementById('grannyChip');
+    if (!g) { gEl.textContent = 'غير موجودة'; gc.classList.remove('danger'); }
+    else if (g.state === 'stunned') { gEl.textContent = `مغمى عليها (${Math.ceil(g.stunTimer)}ث)`; gc.classList.remove('danger'); }
+    else if (g.state === 'chase') { gEl.textContent = 'تطاردك!'; gc.classList.add('danger'); }
+    else if (g.state === 'investigate') { gEl.textContent = 'سمعت صوتاً'; gc.classList.add('danger'); }
+    else { gEl.textContent = 'تتجول'; gc.classList.remove('danger'); }
+  }
+
+  /* ==================== INPUT ==================== */
+  document.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (mode !== 'playing') return;
+    if (e.code === 'KeyE') interact();
+    if (e.code === 'KeyG') { sfx.tone(240, 0.14, 'triangle', 0.18, 90); emitNoise(player.pos.x, player.pos.y, player.pos.z, 0.85, 'إسقاط أداة'); }
+    if (e.code === 'Space') shootDart();
+    if (e.code === 'KeyC') player.crouch = !player.crouch;
+    if (e.code === 'KeyF') { player.flash = !player.flash; flashlight.visible = player.flash; }
+  });
+  document.addEventListener('keyup', e => { keys[e.code] = false; });
+  canvas.addEventListener('click', () => {
+    sfx.init();
+    if (mode === 'playing' && !pointerLocked && canvas.requestPointerLock) canvas.requestPointerLock();
+  });
+  document.addEventListener('pointerlockchange', () => { pointerLocked = document.pointerLockElement === canvas; });
+  document.addEventListener('mousemove', e => {
+    if (mode !== 'playing' || !pointerLocked) return;
+    player.yaw -= e.movementX * 0.0024;
+    player.pitch = Math.max(-1.25, Math.min(1.25, player.pitch - e.movementY * 0.0024));
+  });
+
+  // Touch Controls
+  const joy = { on: false, id: null, dx: 0, dy: 0, cx: 0, cy: 0 };
+  const joyZone = document.getElementById('joyZone'), joyKnob = document.getElementById('joyKnob');
+  joyZone.addEventListener('touchstart', e => {
+    sfx.init(); const t = e.changedTouches[0], r = joyZone.getBoundingClientRect();
+    joy.on = true; joy.id = t.identifier; joy.cx = r.left + r.width / 2; joy.cy = r.top + r.height / 2;
+  }, { passive: true });
+  joyZone.addEventListener('touchmove', e => {
+    for (const t of e.changedTouches) if (t.identifier === joy.id) {
+      const dx = Math.max(-35, Math.min(35, t.clientX - joy.cx));
+      const dy = Math.max(-35, Math.min(35, t.clientY - joy.cy));
+      joy.dx = dx / 35; joy.dy = dy / 35; joyKnob.style.transform = `translate(${dx}px,${dy}px)`;
+    }
+  }, { passive: true });
+  const endJoy = () => { joy.on = false; joy.dx = 0; joy.dy = 0; joyKnob.style.transform = ''; };
+  joyZone.addEventListener('touchend', endJoy); joyZone.addEventListener('touchcancel', endJoy);
+  let lookT = null;
+  document.getElementById('lookZone').addEventListener('touchstart', e => { const t = e.changedTouches[0]; lookT = { id: t.identifier, x: t.clientX, y: t.clientY }; }, { passive: true });
+  document.getElementById('lookZone').addEventListener('touchmove', e => {
+    if (!lookT || mode !== 'playing') return;
+    for (const t of e.changedTouches) if (t.identifier === lookT.id) {
+      player.yaw -= (t.clientX - lookT.x) * 0.0055;
+      player.pitch = Math.max(-1.25, Math.min(1.25, player.pitch - (t.clientY - lookT.y) * 0.0055));
+      lookT.x = t.clientX; lookT.y = t.clientY;
+    }
+  }, { passive: true });
+  document.getElementById('lookZone').addEventListener('touchend', () => { lookT = null; });
+  document.getElementById('tInteract').addEventListener('touchstart', e => { e.preventDefault(); interact(); });
+  document.getElementById('tShoot').addEventListener('touchstart', e => { e.preventDefault(); shootDart(); });
+  document.getElementById('tCrouch').addEventListener('touchstart', e => { e.preventDefault(); player.crouch = !player.crouch; });
+  document.getElementById('tFlash').addEventListener('touchstart', e => { e.preventDefault(); player.flash = !player.flash; flashlight.visible = player.flash; });
+
+  // Menu Listeners
+  document.querySelectorAll('#houseGrid .opt').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('#houseGrid .opt').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); selectedHouse = b.dataset.house;
+  }));
+  document.querySelectorAll('#diffGrid .opt').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('#diffGrid .opt').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); selectedDiff = b.dataset.diff;
+  }));
+  document.getElementById('btnStart').addEventListener('click', startGame);
+  document.getElementById('btnRestart').addEventListener('click', startGame);
+  const toMenu = () => {
+    mode = 'menu'; if (document.pointerLockElement) document.exitPointerLock();
+    document.getElementById('hud').style.display = 'none';
+    document.getElementById('crosshair').style.display = 'none';
+    document.getElementById('touchControls').classList.remove('on');
+    document.getElementById('endScreen').classList.add('hidden');
+    document.getElementById('menuScreen').classList.remove('hidden');
+  };
+  document.getElementById('btnMenu').addEventListener('click', toMenu);
+  document.getElementById('btnEndMenu').addEventListener('click', toMenu);
+  document.getElementById('btnResetPos').addEventListener('click', () => { player.pos.copy(spawnPos); toast('تم إعادتك لنقطة البداية'); });
+  document.getElementById('btnMute').addEventListener('click', () => { sfx.init(); sfx.mute(!sfx.muted); document.getElementById('btnMute').textContent = sfx.muted ? '🔇' : '🔊'; });
+
+  /* ==================== LOOP ==================== */
+  let lastT = performance.now();
+  function canMove(from, dx, dz) {
+    const dir = new THREE.Vector3(dx, 0, dz).normalize();
+    raycaster.set(new THREE.Vector3(from.x, from.y + 1.0, from.z), dir);
+    raycaster.far = 0.65;
+    return raycaster.intersectObjects(houseMeshes, false).length === 0;
+  }
+
+  function loop(now) {
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+
+    items.forEach(it => { if (it.active) it.mesh.rotation.y += dt * 1.5; });
+    if (exitMarker) exitMarker.rotation.y += dt * 0.6;
+
+    if (mode === 'playing') {
+      if (dartCd > 0) dartCd -= dt;
+      if (noise > 0) noise = Math.max(0, noise - dt * 0.25);
+
+      // Player move
+      let fwd = 0, side = 0;
+      if (keys['KeyW'] || keys['ArrowUp']) fwd += 1;
+      if (keys['KeyS'] || keys['ArrowDown']) fwd -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) side += 1;
+      if (keys['KeyA'] || keys['ArrowLeft']) side -= 1;
+      if (joy.on) { fwd -= joy.dy; side += joy.dx; }
+      const len = Math.hypot(fwd, side);
+      if (len > 0.05) {
+        fwd /= len; side /= len;
+        const spd = (player.crouch ? CROUCH_SPEED : PLAYER_SPEED) * (day >= 5 ? 0.8 : day === 4 ? 0.9 : 1);
+        const s = Math.sin(player.yaw), c = Math.cos(player.yaw);
+        const vx = (-s * fwd + c * side) * spd * dt;
+        const vz = (-c * fwd - s * side) * spd * dt;
+        if (canMove(player.pos, vx, 0)) player.pos.x += vx;
+        if (canMove(player.pos, 0, vz)) player.pos.z += vz;
+        player.pos.y = THREE.MathUtils.lerp(player.pos.y, findFloorY(player.pos.x, player.pos.z, player.pos.y + 1.5), dt * 12);
+        // Clamp softly inside house bounds
+        player.pos.x = Math.max(houseBounds.min.x + 0.8, Math.min(houseBounds.max.x - 0.8, player.pos.x));
+        player.pos.z = Math.max(houseBounds.min.z + 0.8, Math.min(houseBounds.max.z - 0.8, player.pos.z));
+        player.stepT -= dt;
+        if (player.stepT <= 0) { sfx.step(player.crouch); player.stepT = player.crouch ? 0.62 : 0.42; }
+      }
+      camera.position.set(player.pos.x, player.pos.y + (player.crouch ? 0.95 : 1.58), player.pos.z);
+      camera.rotation.order = 'YXZ'; camera.rotation.set(player.pitch, player.yaw, 0);
+
+      // Interact prompt
+      const pr = document.getElementById('interactPrompt');
+      let promptTxt = '';
+      for (const it of items) {
+        if (it.active && it.mesh.position.distanceTo(camera.position) < 2.8) { promptTxt = `[E] التقاط ${it.name}`; break; }
+      }
+      if (!promptTxt && exitMarker && exitMarker.position.distanceTo(player.pos) < 2.8) {
+        promptTxt = collected >= REQUIRED_ITEMS.length ? '[E] اهرب من البيت الآن! 🎉' : `[E] البوابة (متبقي ${REQUIRED_ITEMS.length - collected})`;
+      }
+      pr.style.display = promptTxt ? 'block' : 'none';
+      if (promptTxt) pr.textContent = promptTxt;
+
+      // Update animated GLB enemies
+      const spdBase = DIFFS[selectedDiff].speed;
+      entities.forEach(e => {
+        e.mixer.update(dt);
+        if (e.state === 'stunned') {
+          e.stunTimer -= dt;
+          if (e.stunTimer <= 0) { e.state = 'patrol'; e.play('walk'); toast(`⚠️ استيقظت ${e.name}!`); }
+          return;
+        }
+        const dPlayer = e.pos.distanceTo(player.pos);
+        if (dPlayer < 7.5) {
+          sfx.hb -= dt;
+          if (sfx.hb <= 0) { sfx.heartbeat(); sfx.hb = Math.max(0.42, dPlayer / 7); }
+        }
+        if (dPlayer < (DIFFS[selectedDiff].dark ? 8.5 : 12.5)) {
+          e.state = 'chase'; e.target.copy(player.pos);
+        } else if (e.state === 'chase') {
+          e.state = 'investigate'; e.searchTimer = 4.0;
+        }
+        const toT = e.target.clone().sub(e.pos);
+        const flat = Math.hypot(toT.x, toT.z);
+        if (flat > 0.7) {
+          const sp = spdBase * (e.state === 'chase' ? 1.0 : 0.72);
+          const dx = (toT.x / flat) * sp * dt, dz = (toT.z / flat) * sp * dt;
+          if (canMove(e.pos, dx, dz)) { e.pos.x += dx; e.pos.z += dz; }
+          else if (canMove(e.pos, dx, 0)) e.pos.x += dx;
+          else if (canMove(e.pos, 0, dz)) e.pos.z += dz;
+          e.pos.y = THREE.MathUtils.lerp(e.pos.y, findFloorY(e.pos.x, e.pos.z, e.pos.y + 1.6), dt * 8);
+          e.yaw = Math.atan2(dx, dz);
+          e.play('walk');
+          if (e.pos.distanceTo(e.lastPos) < 0.01) {
+            e.stuckT += dt;
+            if (e.stuckT > 1.8) { e.stuckT = 0; e.target.copy(randomHousePoint()); e.state = 'patrol'; }
+          } else e.stuckT = 0;
+          e.lastPos.copy(e.pos);
+        } else {
+          if (e.state === 'investigate') { e.searchTimer -= dt; e.play('idle'); if (e.searchTimer <= 0) e.state = 'patrol'; }
+          else { e.target.copy(randomHousePoint()); }
+        }
+        e.root.position.set(e.pos.x, e.pos.y, e.pos.z);
+        e.root.rotation.y = e.yaw;
+        if (dPlayer < 1.3 && Math.abs(e.pos.y - player.pos.y) < 1.8) {
+          e.play('hit', false); sfx.scare();
+          document.getElementById('bloodOverlay').style.opacity = day >= 4 ? '0.65' : '0.32';
+          if (day >= maxDays) gameOver();
+          else { day++; showDay(day, day === maxDays ? 'اليوم الأخير! اهرب الآن!' : 'أمسكت بك جراني...'); }
+        }
+      });
+      updateHUD();
+    }
+    renderer.render(scene, camera);
+  }
+
+  function resize() {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+  window.onload = () => requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
